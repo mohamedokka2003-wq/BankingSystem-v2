@@ -1,10 +1,20 @@
-namespace BankingSystem.Domain.Entities;
+using System;
+using System.ComponentModel.DataAnnotations;
 
-public class Transaction
+namespace BankingSystem.Domain.Entities
 {
-    public int Id { get; set; }
-    public int AccountId { get; set; }
-    public string Type { get; set; } = string.Empty;
-    public decimal Amount { get; set; }
-    public DateTime Timestamp { get; set; }
+    public class Transaction
+    {
+        public int Id { get; set; }
+
+        public string Type { get; set; }
+
+        public decimal Amount { get; set; }
+
+        public int PaymentId { get; set; }
+
+        public DateTime Timestamp { get; set; } = DateTime.Now;
+
+        public Payment Payment { get; set; }
+    }
 }
