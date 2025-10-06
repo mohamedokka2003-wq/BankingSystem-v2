@@ -1,9 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
-using BankingSystem.Infrastructure.Data;
-using BankingSystem.Domain.Entities;
 using BankingSystem.Domain.Dtos;
-using System.Linq;
 
 namespace BankingSystem.API.Controllers
 {
@@ -12,112 +9,107 @@ namespace BankingSystem.API.Controllers
     [Route("api/[controller]")]
     public class MerchantsController : ControllerBase
     {
-        private readonly BankingContext _context;
+        private readonly IMerchantService _merchantService;
+        private readonly ILogger<MerchantsController> _logger;
 
-        public MerchantsController(BankingContext context)
+        public MerchantsController(IMerchantService merchantService, ILogger<MerchantsController> logger)
         {
-            _context = context;
+            _merchantService = merchantService;
+            _logger = logger;
         }
 
         [HttpPost]
         public IActionResult CreateMerchant([FromBody] MerchantCreateDto dto)
         {
+            _logger.LogInformation("CreateMerchant endpoint invoked.");
+
             if (!ModelState.IsValid)
-                return BadRequest(ModelState);
-
-            var existing = _context.Merchants.FirstOrDefault(m => m.Username == dto.Username);
-            if (existing != null)
-                return BadRequest("Username already exists.");
-
-            var merchant = new Merchant
             {
-                Username = dto.Username,
-                Password = dto.Password,
-                Name = dto.Name,
-                Email = dto.Email
-            };
+                _logger.LogWarning("Invalid model state for merchant creation.");
+                return BadRequest(ModelState);
+            }
 
-            _context.Merchants.Add(merchant);
-            _context.SaveChanges();
-            return Ok(merchant);
+            try
+            {
+                var result = _merchantService.Create(dto);
+                _logger.LogInformation("Merchant created successfully: {Username}", result.Username);
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Merchant creation failed: {Message}", ex.Message);
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpGet]
         public IActionResult GetMerchants()
         {
-            var merchants = _context.Merchants
-                .Select(m => new MerchantReadDto
-                {
-                    Id = m.Id,
-                    Username = m.Username,
-                    Name = m.Name,
-                    Email = m.Email
-                }).ToList();
+            _logger.LogInformation("GetMerchants endpoint invoked.");
 
-            return Ok(merchants);
+            var result = _merchantService.GetAll();
+            _logger.LogInformation("Retrieved {Count} merchants.", result.Count);
+            return Ok(result);
         }
 
         [HttpGet("{id}")]
         public IActionResult GetMerchantById(int id)
         {
-            var merchant = _context.Merchants.Find(id);
-            if (merchant == null)
-                return NotFound($"Merchant with ID {id} not found.");
+            _logger.LogInformation("GetMerchantById endpoint invoked with ID: {Id}", id);
 
-            var dto = new MerchantReadDto
+            try
             {
-                Id = merchant.Id,
-                Username = merchant.Username,
-                Name = merchant.Name,
-                Email = merchant.Email
-            };
-
-            return Ok(dto);
+                var result = _merchantService.GetById(id);
+                _logger.LogInformation("Merchant retrieved: {Username}", result.Username);
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Merchant retrieval failed: {Message}", ex.Message);
+                return NotFound(ex.Message);
+            }
         }
 
         [HttpPut("{id}")]
         public IActionResult UpdateMerchant(int id, [FromBody] MerchantCreateDto dto)
         {
+            _logger.LogInformation("UpdateMerchant endpoint invoked for ID: {Id}", id);
+
             if (!ModelState.IsValid)
+            {
+                _logger.LogWarning("Invalid model state for merchant update.");
                 return BadRequest(ModelState);
+            }
 
-            var existingMerchant = _context.Merchants.Find(id);
-            if (existingMerchant == null)
-                return NotFound($"Merchant with ID {id} not found.");
-
-            existingMerchant.Username = dto.Username;
-            existingMerchant.Password = dto.Password;
-            existingMerchant.Name = dto.Name;
-            existingMerchant.Email = dto.Email;
-
-            _context.SaveChanges();
-            return Ok(existingMerchant);
+            try
+            {
+                var result = _merchantService.Update(id, dto);
+                _logger.LogInformation("Merchant updated successfully: {Username}", result.Username);
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Merchant update failed: {Message}", ex.Message);
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpDelete("{id}")]
         public IActionResult DeleteMerchant(int id, [FromQuery] bool forceDelete = false)
         {
-            var merchant = _context.Merchants.Find(id);
-            if (merchant == null)
-                return NotFound($"Merchant with ID {id} not found.");
+            _logger.LogInformation("DeleteMerchant endpoint invoked for ID: {Id}, forceDelete: {Force}", id, forceDelete);
 
-            var payments = _context.Payments.Where(p => p.MerchantId == id).ToList();
-
-            if (payments.Any())
+            try
             {
-                if (!forceDelete)
-                    return BadRequest("This merchant has related payments. To delete everything, set forceDelete=true.");
-
-                var paymentIds = payments.Select(p => p.Id).ToList();
-                var transactions = _context.Transactions.Where(t => paymentIds.Contains(t.PaymentId)).ToList();
-
-                _context.Transactions.RemoveRange(transactions);
-                _context.Payments.RemoveRange(payments);
+                _merchantService.Delete(id, forceDelete);
+                _logger.LogInformation("Merchant with ID {Id} deleted successfully.", id);
+                return NoContent();
             }
-
-            _context.Merchants.Remove(merchant);
-            _context.SaveChanges();
-            return NoContent();
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Merchant deletion failed: {Message}", ex.Message);
+                return BadRequest(ex.Message);
+            }
         }
     }
 }

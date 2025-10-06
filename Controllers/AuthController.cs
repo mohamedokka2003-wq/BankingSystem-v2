@@ -1,52 +1,74 @@
 ﻿using Microsoft.AspNetCore.Mvc;
-using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using BankingSystem.Infrastructure.Data;
 using BankingSystem.Domain.Dtos;
+using BankingSystem.Infrastructure.Services;
 
-[ApiController]
-[Route("api/[controller]")]
-public class AuthController : ControllerBase
+namespace BankingSystem.Controllers
 {
-    private readonly BankingContext _context;
-
-    public AuthController(BankingContext context)
+    [ApiController]
+    [Route("api/[controller]")]
+    public class AuthController : ControllerBase
     {
-        _context = context;
-    }
+        private readonly BankingContext _context;
+        private readonly ILogger<AuthController> _logger;
+        private readonly ITokenService _tokenService;
 
-    [HttpPost("login")]
-    public IActionResult Login([FromBody] LoginRequest request)
-    {
-        var user = _context.Merchants.FirstOrDefault(m =>
-            m.Username == request.Username && m.Password == request.Password);
+        public AuthController(
+            BankingContext context,
+            ILogger<AuthController> logger,
+            ITokenService tokenService)
+        {
+            _context = context;
+            _logger = logger;
+            _tokenService = tokenService;
+        }
+        [HttpPost("login")]
+        public IActionResult Login([FromBody] LoginRequest request)
+        {
+            _logger.LogInformation("Login endpoint invoked.");
 
-        if (user == null)
+            var admin = _context.Admins.FirstOrDefault(a =>
+                a.Username == request.Username && a.Password == request.Password);
+
+            if (admin != null)
+            {
+                _logger.LogInformation($"Successful admin login for: {admin.Username}");
+
+                var claims = new[]
+                {
+                  new Claim("name", admin.Username),
+                  new Claim("role", "Admin")
+              };
+
+                var token = _tokenService.GenerateToken(claims);
+                var expiration = _tokenService.GetExpiration();
+
+                return Ok(new { token, expiration });
+            }
+
+            var merchant = _context.Merchants.FirstOrDefault(m =>
+                m.Username == request.Username && m.Password == request.Password);
+
+            if (merchant != null)
+            {
+                _logger.LogInformation($"Successful merchant login for: {merchant.Username}");
+
+                var claims = new[]
+                {
+                  new Claim("name", merchant.Username),
+                  new Claim("role", "Merchant")
+              };
+
+                var token = _tokenService.GenerateToken(claims);
+                var expiration = _tokenService.GetExpiration();
+
+                return Ok(new { token, expiration });
+            }
+
+            _logger.LogWarning($"Login failed for user: {request.Username}");
             return Unauthorized();
-
-        var role = user.Username.ToLower() == "admin" ? "Admin" : "Merchant";
-
-        var claims = new[]
-        {
-            new Claim("name", user.Username),
-            new Claim("role", role) // ✅ استخدم "role" بدل ClaimTypes.Role
-        };
-
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("SuperSecretKey1234567890!@#LONGKEY2025"));
-        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
-        var token = new JwtSecurityToken(
-            issuer: "BankingSystem",
-            audience: "BankingSystemUsers",
-            claims: claims,
-            expires: DateTime.Now.AddMinutes(10),
-            signingCredentials: creds);
-
-        return Ok(new
-        {
-            token = new JwtSecurityTokenHandler().WriteToken(token)
-        });
+        }
     }
+
 }

@@ -1,0 +1,6 @@
+C:\Users\dell\BankingSystem\Tests\obj\Debug\net9.0\BankingSystem.Tests.csproj.AssemblyReference.cache
+C:\Users\dell\BankingSystem\Tests\obj\Debug\net9.0\BankingSystem.Tests.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\dell\BankingSystem\Tests\obj\Debug\net9.0\BankingSystem.Tests.AssemblyInfoInputs.cache
+C:\Users\dell\BankingSystem\Tests\obj\Debug\net9.0\BankingSystem.Tests.AssemblyInfo.cs
+C:\Users\dell\BankingSystem\Tests\obj\Debug\net9.0\BankingSystem.Tests.csproj.CoreCompileInputs.cache
+C:\Users\dell\BankingSystem\Tests\obj\Debug\net9.0\BankingSystem.Tests.sourcelink.json

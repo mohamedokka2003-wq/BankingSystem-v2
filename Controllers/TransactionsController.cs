@@ -1,8 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
-using BankingSystem.Infrastructure.Data;
-using BankingSystem.Domain.Entities;
 using BankingSystem.Domain.Dtos;
+using BankingSystem.Infrastructure.Services;
 
 namespace BankingSystem.API.Controllers
 {
@@ -10,63 +9,48 @@ namespace BankingSystem.API.Controllers
     [Route("api/[controller]")]
     public class TransactionsController : ControllerBase
     {
-        private readonly BankingContext _context;
+        private readonly ITransactionService _transactionService;
+        private readonly IMerchantService _merchantService;
+        private readonly ILogger<TransactionsController> _logger;
 
-        public TransactionsController(BankingContext context)
+        public TransactionsController(
+            ITransactionService transactionService,
+            IMerchantService merchantService,
+            ILogger<TransactionsController> logger)
         {
-            _context = context;
+            _transactionService = transactionService;
+            _merchantService = merchantService;
+            _logger = logger;
         }
 
         [Authorize(Roles = "Merchant")]
         [HttpPost]
         public IActionResult CreateTransaction([FromBody] TransactionCreateDto dto)
         {
+            _logger.LogInformation("CreateTransaction endpoint invoked.");
+
+
+
             if (!ModelState.IsValid)
-                return BadRequest(ModelState);
-
-            var username = User.FindFirst("name")?.Value?.ToLower();
-            if (string.IsNullOrEmpty(username))
-                return Unauthorized("Invalid token.");
-
-            var merchant = _context.Merchants.FirstOrDefault(m => m.Username.ToLower() == username);
-            if (merchant == null)
-                return Unauthorized("Merchant not found.");
-
-            var payment = _context.Payments.FirstOrDefault(p => p.Id == dto.PaymentId && p.MerchantId == merchant.Id);
-            if (payment == null)
-                return Forbid("You can only create transactions for your own payments.");
-
-            var type = dto.Type?.ToLower();
-            if (type != "refund" && type != "charge")
-                return BadRequest("Invalid transaction type. Must be 'refund' or 'charge'.");
-
-            if (dto.Amount <= 0)
-                return BadRequest("Amount must be greater than zero.");
-
-            if (type == "refund")
             {
-                var totalRefunded = _context.Transactions
-                    .Where(t => t.PaymentId == dto.PaymentId && t.Type.ToLower() == "refund")
-                    .Sum(t => t.Amount);
-
-                var remaining = payment.Amount - totalRefunded;
-                if (dto.Amount > remaining)
-                    return BadRequest("Refund amount exceeds remaining payment balance.");
-
-                payment.Amount -= dto.Amount;
-                _context.Payments.Update(payment); // ← ده اللي بيخلي الخصم يحصل فعليًا
+                _logger.LogWarning("Invalid model state for payment creation.");
+                return BadRequest(ModelState);
             }
 
-            var transaction = new Transaction
+            var merchant = _merchantService.GetAuthenticatedMerchant(User);
+            if (merchant == null)
             {
-                Type = dto.Type,
-                Amount = dto.Amount,
-                PaymentId = dto.PaymentId,
-                Timestamp = DateTime.UtcNow
-            };
+                _logger.LogWarning("Merchant not found in token.");
+                return Unauthorized("Invalid token.");
+            }
+           
+            var transaction = _transactionService.CreateTransaction(merchant, dto);
+            if (transaction == null)
+            {
+                _logger.LogWarning("Refund transaction creation failed.");
+                return BadRequest("Refund transaction creation failed. Check your data or permissions.");
+            }
 
-            _context.Transactions.Add(transaction);
-            _context.SaveChanges();
             return CreatedAtAction(nameof(GetTransactionById), new { id = transaction.Id }, transaction);
         }
 
@@ -74,25 +58,16 @@ namespace BankingSystem.API.Controllers
         [HttpGet]
         public IActionResult GetMyTransactions()
         {
-            var username = User.FindFirst("name")?.Value?.ToLower();
-            if (string.IsNullOrEmpty(username))
-                return Unauthorized("Invalid token.");
+            _logger.LogInformation("GetMyTransactions endpoint invoked.");
 
-            var merchant = _context.Merchants.FirstOrDefault(m => m.Username.ToLower() == username);
+            var merchant = _merchantService.GetAuthenticatedMerchant(User);
             if (merchant == null)
-                return Unauthorized("Merchant not found.");
+            {
+                _logger.LogWarning("Merchant not found in token.");
+                return Unauthorized("Invalid token.");
+            }
 
-            var transactions = _context.Transactions
-                .Where(t => _context.Payments.Any(p => p.Id == t.PaymentId && p.MerchantId == merchant.Id))
-                .Select(t => new TransactionReadDto
-                {
-                    Id = t.Id,
-                    Type = t.Type,
-                    Amount = t.Amount,
-                    Timestamp = t.Timestamp,
-                    PaymentId = t.PaymentId
-                }).ToList();
-
+            var transactions = _transactionService.GetAllTransactions(merchant);
             return Ok(transactions);
         }
 
@@ -100,30 +75,21 @@ namespace BankingSystem.API.Controllers
         [HttpGet("{id}")]
         public IActionResult GetTransactionById(int id)
         {
-            var username = User.FindFirst("name")?.Value?.ToLower();
-            if (string.IsNullOrEmpty(username))
-                return Unauthorized("Invalid token.");
+            _logger.LogInformation("GetTransactionById endpoint invoked with ID: {Id}", id);
 
-            var merchant = _context.Merchants.FirstOrDefault(m => m.Username.ToLower() == username);
+            var merchant = _merchantService.GetAuthenticatedMerchant(User);
             if (merchant == null)
-                return Unauthorized("Merchant not found.");
-
-            var transaction = _context.Transactions.Find(id);
-            if (transaction == null)
-                return NotFound($"Transaction with ID {id} not found.");
-
-            var payment = _context.Payments.FirstOrDefault(p => p.Id == transaction.PaymentId);
-            if (payment == null || payment.MerchantId != merchant.Id)
-                return Forbid("You can only view your own transactions.");
-
-            var dto = new TransactionReadDto
             {
-                Id = transaction.Id,
-                Type = transaction.Type,
-                Amount = transaction.Amount,
-                Timestamp = transaction.Timestamp,
-                PaymentId = transaction.PaymentId
-            };
+                _logger.LogWarning("Merchant not found in token.");
+                return Unauthorized("Invalid token.");
+            }
+
+            var dto = _transactionService.GetTransactionById(id, merchant);
+            if (dto == null)
+            {
+                _logger.LogWarning("Refund transaction not found or access denied.");
+                return NotFound("Refund transaction not found or access denied.");
+            }
 
             return Ok(dto);
         }

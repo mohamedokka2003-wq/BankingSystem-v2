@@ -1,10 +1,9 @@
-﻿using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Authorization;
-using System.Security.Claims;
-using BankingSystem.Infrastructure.Data;
-using BankingSystem.Domain.Entities;
+﻿using BankingSystem.Application.Services;
 using BankingSystem.Domain.Dtos;
-using Microsoft.EntityFrameworkCore;
+using BankingSystem.Infrastructure.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace BankingSystem.API.Controllers
 {
@@ -12,39 +11,44 @@ namespace BankingSystem.API.Controllers
     [Route("api/[controller]")]
     public class PaymentsController : ControllerBase
     {
-        private readonly BankingContext _context;
+        private readonly IMerchantService _merchantService;
+        private readonly ITokenService _tokenService;
+        private readonly IPaymentService _paymentService;
+        private readonly ILogger<PaymentsController> _logger;
 
-        public PaymentsController(BankingContext context)
+        public PaymentsController(
+            IMerchantService merchantService,
+            ITokenService tokenService,
+            IPaymentService paymentService,
+            ILogger<PaymentsController> logger)
         {
-            _context = context;
+            _merchantService = merchantService;
+            _tokenService = tokenService;
+            _paymentService = paymentService;
+            _logger = logger;
         }
 
         [Authorize(Roles = "Merchant")]
         [HttpPost]
         public IActionResult CreatePayment([FromBody] PaymentCreateDto dto)
         {
+            _logger.LogInformation("CreatePayment endpoint invoked.");
+
             if (!ModelState.IsValid)
-                return BadRequest(ModelState);
-
-            var username = User.FindFirst("name")?.Value?.ToLower();
-            if (string.IsNullOrEmpty(username))
-                return Unauthorized("Invalid token: missing merchant name.");
-
-            var merchant = _context.Merchants.FirstOrDefault(m => m.Username.ToLower() == username);
-            if (merchant == null)
-                return Unauthorized("Merchant not found.");
-
-            var payment = new Payment
             {
-                MerchantId = merchant.Id, // السيرفر يربط الدفع بالتاجر تلقائيًا
-                Amount = dto.Amount,
-                PaymentMethod = dto.PaymentMethod,
-                Status = dto.Status,
-                PaymentDate = DateTime.UtcNow
-            };
+                _logger.LogWarning("Invalid model state for payment creation.");
+                return BadRequest(ModelState);
+            }
+            //User=>that use httpcontext to get the user info from the token
+            var merchant = _merchantService.GetAuthenticatedMerchant(User);
+            if (merchant == null)
+            {
+                _logger.LogWarning("Unauthorized access: merchant not found.");
+                return Unauthorized("Invalid merchant.");
+            }
 
-            _context.Payments.Add(payment);
-            _context.SaveChanges();
+            var payment = _paymentService.Create(merchant, dto);
+            _logger.LogInformation("Payment created successfully. Redirecting to GetPaymentById.");
             return CreatedAtAction(nameof(GetPaymentById), new { id = payment.Id }, payment);
         }
 
@@ -52,34 +56,13 @@ namespace BankingSystem.API.Controllers
         [HttpGet]
         public IActionResult GetPayments()
         {
-            var username = User.FindFirst("name")?.Value?.ToLower();
-            var role = User.FindFirst(ClaimTypes.Role)?.Value;
+            _logger.LogInformation("GetPayments endpoint invoked.");
 
-            IQueryable<Payment> query = _context.Payments;
+            var role = _tokenService.GetClaim(User, ClaimTypes.Role);
+            var merchant = role == "Merchant" ? _merchantService.GetAuthenticatedMerchant(User) : null;
 
-            if (role == "Merchant")
-            {
-                if (string.IsNullOrEmpty(username))
-                    return Unauthorized("Invalid token: missing merchant name.");
-
-                var merchant = _context.Merchants.FirstOrDefault(m => m.Username.ToLower() == username);
-                if (merchant == null)
-                    return Unauthorized("Merchant not found.");
-
-                query = query.Where(p => p.MerchantId == merchant.Id);
-            }
-
-            var payments = query
-                .Select(p => new PaymentReadDto
-                {
-                    Id = p.Id,
-                    MerchantId = p.MerchantId,
-                    Amount = p.Amount,
-                    PaymentDate = p.PaymentDate,
-                    PaymentMethod = p.PaymentMethod,
-                    Status = p.Status
-                }).ToList();
-
+            var payments = _paymentService.GetAll(merchant);
+            _logger.LogInformation("Returning {Count} payments.", payments.Count);
             return Ok(payments);
         }
 
@@ -87,33 +70,19 @@ namespace BankingSystem.API.Controllers
         [HttpGet("{id}")]
         public IActionResult GetPaymentById(int id)
         {
-            var payment = _context.Payments.Find(id);
-            if (payment == null)
-                return NotFound($"Payment with ID {id} not found.");
+            _logger.LogInformation("GetPaymentById endpoint invoked with ID: {Id}", id);
 
-            var username = User.FindFirst("name")?.Value?.ToLower();
-            var role = User.FindFirst(ClaimTypes.Role)?.Value;
+            var role = _tokenService.GetClaim(User, ClaimTypes.Role);
+            var merchant = role == "Merchant" ? _merchantService.GetAuthenticatedMerchant(User) : null;
 
-            if (role == "Merchant")
+            var dto = _paymentService.GetById(id, merchant);
+            if (dto == null)
             {
-                if (string.IsNullOrEmpty(username))
-                    return Unauthorized("Invalid token: missing merchant name.");
-
-                var merchant = _context.Merchants.FirstOrDefault(m => m.Username.ToLower() == username);
-                if (merchant == null || payment.MerchantId != merchant.Id)
-                    return Forbid("You can only view your own payments.");
+                _logger.LogWarning("Access denied or payment not found for ID {Id}.", id);
+                return Forbid("You can only view your own payments.");
             }
 
-            var dto = new PaymentReadDto
-            {
-                Id = payment.Id,
-                MerchantId = payment.MerchantId,
-                Amount = payment.Amount,
-                PaymentDate = payment.PaymentDate,
-                PaymentMethod = payment.PaymentMethod,
-                Status = payment.Status
-            };
-
+            _logger.LogInformation("Returning payment ID {Id}.", id);
             return Ok(dto);
         }
     }

@@ -1,24 +1,39 @@
-using Microsoft.EntityFrameworkCore;
+using BankingSystem.Application.Services;
 using BankingSystem.Infrastructure.Data;
-using Microsoft.OpenApi.Models;
+using BankingSystem.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ????? ????? ????????
+// Logging setup
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.SetMinimumLevel(LogLevel.Information);
+
+// Database context
 builder.Services.AddDbContext<BankingContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// ????? Controllers
+
+
+builder.Services.AddScoped<IMerchantService, MerchantService>();
+builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddScoped<ITransactionService, TransactionService>();
+
+
+// Controllers and JSON options
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.Preserve;
     });
 
-// ????? Swagger
+// Swagger setup
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -29,7 +44,6 @@ builder.Services.AddSwaggerGen(c =>
         Description = "API for managing payments and transactions in a GateWay system."
     });
 
-    // ??? ?????? ?? Swagger
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
@@ -49,15 +63,16 @@ builder.Services.AddSwaggerGen(c =>
                 {
                     Type = ReferenceType.SecurityScheme,
                     Id = "Bearer"
-                }
+                },
+                Name = "Bearer",
+                In = ParameterLocation.Header
             },
             new string[] {}
         }
     });
 });
 
-// ????? JWT Authentication
-var jwtKey = "SuperSecretKey1234567890!@#LONGKEY2025"; // ???? ???? 32 ??? ?? ????
+var jwtKey = "SuperSecretKey1234567890!@#LONGKEY2025";
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -76,7 +91,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 var app = builder.Build();
 
-// ????? Swagger ?? ???? ???????
+// Swagger UI in development
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -87,9 +102,9 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-// Middleware
+// Middleware pipeline
 app.UseHttpsRedirection();
-app.UseAuthentication(); // ? ??? ???? ??? Authorization
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
